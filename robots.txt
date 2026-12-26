@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://italonunes.github.io/sitemap.xml
