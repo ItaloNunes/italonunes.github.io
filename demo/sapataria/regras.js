@@ -103,6 +103,20 @@ const Regras = (() => {
     const v = registrarVenda(db, { itens: ficou, vendedor: x.vendedor, cliente: x.cliente, descTipo: 'R$', desc: 0, pagamentos: d.pagamentos }, agora); x.venda = v.num; return v;
   });
 
+  // ---- CANCELAMENTO: só no caixa aberto. Desfaz estoque, recebimento, parcelas e vale
+  const podeCancelar = (db, v) => { const c = caixaAberto(db); return !!c && v.data >= c.aberto && db.vendas.some(x => x.id === v.id) };
+  const cancelar = operacao((db, d, agora) => {
+    const c = exigeCaixa(db), v = achar(db.vendas, d.venda, 'Venda'), motivo = (d.motivo || '').trim(); if (v.data < c.aberto) erro('Só dá para cancelar venda do caixa aberto. Use a troca.'); if (v.itens.some(i => i.trocados)) erro('Esta venda já teve troca e não pode ser cancelada.'); if (db.parcelas.some(p => p.venda === v.id && p.pagos.length)) erro('Esta venda já tem parcela paga.'); if (!motivo) erro('Informe o motivo.');
+    for (const i of v.itens) mover(db, { prod: i.prod, cor: i.cor, tam: i.tam, tipo: 'cancelamento', q: i.q, motivo: `Venda ${v.num} cancelada`, data: agora });
+    for (const p of v.pagamentos) if (p.vale) achar(db.vales, db.vales.find(x => x.cod === p.vale)?.id, 'Vale').saldo += p.valor;
+    db.receb = db.receb.filter(r => r.venda !== v.id); db.parcelas = db.parcelas.filter(p => p.venda !== v.id); db.vendas = db.vendas.filter(x => x.id !== v.id); (db.canceladas ||= []).push({ id: v.id, num: v.num, total: v.total, data: agora, motivo }); return v;
+  });
+
+  // ---- LISTA DE ESPERA: o cliente quer um número que acabou
+  const esperar = operacao((db, d, agora) => { const c = db.clientes.find(c => c.id === d.cliente) || erro('Escolha o cliente.'), p = produto(db, d.prod); naGrade(p, d.cor, d.tam); if (estoque(db, p.id, d.cor, d.tam) > 0) erro('Este número já está na loja.'); if ((db.esperas ||= []).some(x => x.cliente === c.id && x.prod === p.id && x.cor === d.cor && x.tam === d.tam)) erro(`${c.nome} já está na lista deste número.`); const x = { id: id(db), cliente: c.id, prod: p.id, cor: d.cor, tam: d.tam, data: agora }; db.esperas.push(x); return x });
+  const tirarEspera = operacao((db, d) => { achar(db.esperas || [], d.espera, 'Pedido'); db.esperas = db.esperas.filter(x => x.id !== d.espera) });
+  const esperas = db => { const G = grades(db); return (db.esperas || []).map(x => ({ ...x, tem: G[x.prod][x.cor][x.tam] || 0 })).sort((a, b) => (b.tem > 0) - (a.tem > 0) || a.data - b.data) };
+
   // ---- CADASTROS E ESTOQUE
   const salvarProduto = operacao((db, d, agora) => {
     const nome = (d.nome || '').trim(), cat = (d.cat || '').trim(), marca = (d.marca || '').trim(), cores = [...new Set((d.cores || []).map(c => c.trim()).filter(Boolean))], de = Number(d.de), ate = Number(d.ate);
@@ -139,6 +153,6 @@ const Regras = (() => {
   // compra sugerida: o que vendeu em 30 dias menos o que ainda há
   const reposicao = (db, agora = Date.now()) => { const s = {}, G = grades(db), r = []; for (const v of db.vendas) if (v.data > agora - 30 * DIA) for (const i of v.itens) { const k = JSON.stringify([i.prod, i.cor, i.tam]); s[k] = (s[k] || 0) + i.q } for (const k in s) { const [prod, cor, tam] = JSON.parse(k), q = G[prod][cor][tam]; if (s[k] > q) r.push({ prod, cor, tam, vendeu: s[k], tem: q, comprar: s[k] - q }) } return r.sort((a, b) => a.tem - b.tem || b.comprar - a.comprar) };
   const parados = (db, dias = 45, agora = Date.now()) => { const u = {}; for (const v of db.vendas) for (const i of v.itens) u[i.prod] = Math.max(u[i.prod] || 0, v.data); return db.produtos.filter(p => (u[p.id] || p.criado) < agora - dias * DIA).map(p => { const q = estoque(db, p.id); return { p, q, valor: q * p.custo, dias: Math.floor((agora - (u[p.id] || p.criado)) / DIA) } }).filter(x => x.q > 0).sort((a, b) => b.valor - a.valor) };
-  return { FORMAS, PRAZO_TROCA, MAX_PARCELAS, DIA, produto, cliente, vendedor, dividir, maisMeses, inicioDia, estoque, grade, grades, valorEstoque, codigo, acharCodigo, aberto, parcelas, deve, vencidas, caixaAberto, resumoCaixa, calcular, vender, receberParcela, trocar, devolver, levar, voltar, salvarProduto, entrada, ajustar, salvarCliente, salvarVendedor, abrirCaixa, moverCaixa, fecharCaixa, relatorio, reposicao, parados };
+  return { FORMAS, PRAZO_TROCA, MAX_PARCELAS, DIA, produto, cliente, vendedor, dividir, maisMeses, inicioDia, estoque, grade, grades, valorEstoque, codigo, acharCodigo, aberto, parcelas, deve, vencidas, caixaAberto, resumoCaixa, calcular, vender, receberParcela, trocar, devolver, levar, voltar, podeCancelar, cancelar, esperar, tirarEspera, esperas, salvarProduto, entrada, ajustar, salvarCliente, salvarVendedor, abrirCaixa, moverCaixa, fecharCaixa, relatorio, reposicao, parados };
 })();
 if (typeof module !== 'undefined') module.exports = Regras;
