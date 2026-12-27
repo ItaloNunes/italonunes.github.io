@@ -3,7 +3,7 @@
 const Regras = (() => {
   const erro = m => { throw new Error(m) }, soma = (l, f) => l.reduce((t, x) => t + f(x), 0), DIA = 864e5;
   const FORMAS = ['PIX', 'Cartão', 'Dinheiro', 'Crediário', 'Vale'], PRAZO_TROCA = 30, MAX_PARCELAS = 6;
-  const achar = (l, id, nome) => l.find(x => x.id === id) || erro(`${nome} não encontrado.`);
+  const achar = (l, id, nome) => l.find(x => x.id === id) || erro(`${nome} não encontrad${/a$/.test(nome) ? 'a' : 'o'}.`);
   const produto = (db, id) => achar(db.produtos, id, 'Modelo'), cliente = (db, id) => achar(db.clientes, id, 'Cliente'), vendedor = (db, id) => achar(db.vendedores, id, 'Vendedor');
   const inteiro = (v, nome, min = 0) => { const n = Number(v); if (v === '' || v == null || !Number.isInteger(n) || n < min) erro(`${nome}: informe um número inteiro${min ? ' maior que zero' : ', zero ou mais'}.`); return n };
   const inicioDia = t => { const d = new Date(t); d.setHours(0, 0, 0, 0); return +d };
